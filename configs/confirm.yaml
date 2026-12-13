@@ -1,0 +1,88 @@
+stage: confirm
+frozen: true
+data:
+  seed: 42
+  num_samples: 5000
+  train_split: 0.8
+  template_len: 12
+  padding:
+  - 36
+  - 60
+  scale_coeff: 0.4
+  max_translation: 48
+  corr_noise_scale: 0.25
+  iid_noise_scale: 0.02
+  shear_scale: 0.75
+  final_seq_length: 40
+anchors:
+  seed: 101
+  per_class: 20
+  max_abs_shear: 0.175
+  core_abs_shear: 0.15
+controls:
+  seed: 202
+steps:
+  shear:
+  - -0.2
+  - -0.1
+  - -0.05
+  - -0.02
+  - 0.02
+  - 0.05
+  - 0.1
+  - 0.2
+  scale:
+  - -0.2
+  - -0.1
+  - -0.05
+  - -0.02
+  - 0.02
+  - 0.05
+  - 0.1
+  - 0.2
+  shift:
+  - -4
+  - -3
+  - -2
+  - -1
+  - 1
+  - 2
+  - 3
+  - 4
+plan:
+- width: 256
+  pairs: 6
+- width: 512
+  pairs: 6
+- width: 1024
+  pairs: 6
+pair_seed_start: 1000
+train:
+  lr: 0.001
+  batch_size: 128
+  check_every: 100
+  L_star: 0.03
+  U_max: 63000
+  U_c: 41700
+  candidate_targets: []
+analysis:
+  delta_min: 0.003377618963199411
+  delta_min_fraction: 0.1
+  half_width_fraction: 0.5
+  n_pairs_min: 5
+  n_pairs_max: 500
+  u_max_factor: 1.5
+  ci_level: 0.95
+  bootstrap_resamples: 10000
+  bootstrap_seed: 7
+  secondary_widths:
+  - 512
+  - 1024
+  secondary_pairs: 10
+motivation:
+  measure_csv: ../../Understanding Deep Learning/Coursework/results/main/measure.csv
+  nbr_type: test_euc_all
+freeze:
+  values_hash: 66cab03f7c38
+  code_hash: 1026906eb007
+pilot_run: results/2026-12-11_1026906eb007
