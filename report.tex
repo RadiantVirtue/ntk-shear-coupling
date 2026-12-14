@@ -1,0 +1,605 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% All figures (fig1--fig8) live in figures/ next to this file
+\graphicspath{{figures/}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Kern}{K}
+\newcommand{\Sc}{S}
+\newcommand{\Al}{A}
+\newcommand{\dA}{\Delta A}
+\newcommand{\dmin}{\delta_{\min}}
+\newcommand{\Lstar}{L^{\star}}
+\newcommand{\Uc}{U_{c}}
+
+\title{Nature or Nurture? How Informative Labels Shape Gradient Coupling\\
+       in Shallow ReLU Networks}
+\author{Rhian Kansara \\ University of Bath \\ \texttt{rk955@bath.ac.uk}}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+A network's gradient coupling at initialisation may already favour some input transformations over others. We ask whether training with informative labels reshapes these preferences, and whether any change follows the structure of the data. Coupling is measured as the cosine similarity between the logit Jacobians of two inputs, computed exactly for one-hidden-layer ReLU networks on MNIST-1D. Each network trained on clean labels is compared with a twin that shares its initialisation and data order but is trained on shuffled labels. At width 256 and matched training loss, alignment along shear, measured relative to smooth perturbations of the same size, increased more in clean networks than in their twins (paired effect $0.0100$, 95\% CI $[0.0089, 0.0110]$, six pairs). At matched training loss the effect decreased with width. After 41,700 updates it remained positive at width 256, was indistinguishable from zero at 512 and reversed sign at 1024, where both networks had passed the loss target long before. The estimate was small and negative for scale and negative for shift. Post hoc analyses on training examples show that the shear effect is four to five times larger than along other fixed smooth directions, and that predictions of clean networks become more stable under shift even though relative coupling along shift falls.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+Neural networks large enough to fit randomly shuffled labels perfectly still generalise well when the labels are real \citep{zhang2017rethinking}. One proposed explanation involves \emph{gradient coupling}: a gradient step on one example also changes the network's outputs on other examples, so the network can generalise if examples that should share a label move together. A network's coupling at initialisation may already favour some input transformations over others, and a kernel fixed at initialisation can by itself provide a useful inductive bias \citep{jacot2018ntk}. The open question is whether training with informative labels reshapes these preferences, and whether any change follows the structure of the data.
+
+We measure coupling as the cosine similarity between the logit Jacobians of two inputs. For one-hidden-layer ReLU networks this can be computed exactly, and on MNIST-1D any example can be regenerated with a single generative factor changed. Each network trained on clean labels is compared with a twin that shares its initialisation and data order but is trained on shuffled labels.
+
+The report makes three contributions. First, the paired comparison separates the effect of informative labels from the effect of training on the same inputs. Second, the results are specific to transformations: at matched training loss, informative labels increase relative alignment along shear ($\bar d=0.0100$, 95\% CI $[0.0089,\ 0.0110]$, $n=6$ pairs), but not along scale or shift. Third, post hoc analyses show that the shear effect is much weaker along other smooth directions, and that coupling and prediction stability can diverge: under shift, predictions of clean networks become more stable while relative coupling falls.
+
+\section{Literature Review}\label{sec:lit}
+\paragraph{Generalisation despite capacity.} \citet{zhang2017rethinking} showed that standard networks trained with stochastic gradient methods reach zero training error on randomly labelled data, while test error stays at chance. Randomising the labels leaves the rest of the learning problem unchanged, so differences between the two settings can be attributed to the relationship between inputs and labels. Fitting random labels also took longer, but only by a small constant factor. The result showed that arguments based on capacity alone cannot account for generalisation. \citet{peleg2024bias} compare networks found by stochastic gradient descent with randomly sampled networks that also fit the data. In the small-sample regime, they find that the benefit of greater width comes from the optimiser rather than from an architectural bias, while the harm of greater depth is architectural.
+
+\paragraph{Training dynamics in function space.} The neural tangent kernel (NTK) describes how a gradient step on one input changes the network's output on another \citep{jacot2018ntk}. For a finite network it is random at initialisation and changes during training. In the infinite-width limit it converges to a fixed kernel that stays constant during training, and training reduces to kernel regression with a kernel set by the architecture. \citet{chizat2019lazy} showed that this \emph{lazy} behaviour comes from a scaling choice, often implicit, under which the model stays close to its linearisation around initialisation, and is not specific to wide networks. In their experiments, convolutional networks generalised worse when forced into this regime. \citet{geiger2020disentangling} mapped the crossover between lazy and \emph{feature} training by varying the scale of the last layer and the width. In the lazy regime the NTK barely moves after initialisation, and the boundary between regimes shifts with width as $1/\sqrt{h}$. Fully connected networks generally performed better in the lazy regime, convolutional networks in the feature regime. \citet{yang2021tp4} proved that the infinite-width limit cannot learn features under the standard and NTK parametrisations, and proposed a parametrisation that can. On these results, a wide network in the standard parametrisation should change its kernel little during training.
+
+\paragraph{Kernels that learn from labels.} Away from the infinite-width limit, the kernel moves towards the task. \citet{baratin2021alignment} trained networks with no random labels and with 20\% and 50\% random labels, and tracked the tangent kernel's spectrum and its centred kernel alignment with the class labels. Alignment increased during training, and under heavy label noise it tended to peak when test accuracy did. They interpret this as feature selection combined with compression along a few task-relevant directions. \citet{chen2020lantk} point out that the NTK is constructed without reference to the labels, whereas a trained network behaves like a time-varying kernel that depends on the labels through its weights. In two-layer networks, the ratio of within-class to between-class kernel values rose after training on every binary CIFAR-10 task they tested. Both studies relate the kernel to the labels rather than to directions in input space.
+
+\paragraph{How updates transfer between examples.} \citet{fort2019stiffness} define \emph{stiffness} as the alignment of two examples' loss gradients, in a sign form and a cosine form, and report that the cosine form is more informative within a class. Stiffness decreases with the distance between inputs. The distance at which it reaches zero shrinks during training and is smaller at higher learning rates. \citet{he2020elasticity} describe \emph{local elasticity}: an update at one example changes the prediction at another mainly when the two are close, and in nonlinear networks, though not in linear classifiers, the effect weakens with distance. For ReLU networks they relate this to the neurons active at both inputs, and show that a kernelised version of their measure approximates an inner product of gradients, matching the NTK in the infinite-width limit. \citet{szolnoky2022mgs} define \emph{model gradient similarity} using gradients of the model output rather than of the loss. They summarise the resulting unnormalised kernel by its trace and determinant, and use it to monitor training and as a regulariser that holds up under heavy label noise. \citet{chatterjee2022mystery} argue that coherent per-example gradients make gradient descent stable and hence able to generalise, and their coherence metric differs between real and random datasets. These measures are computed from loss gradients or as unnormalised kernels, and are studied against class membership or input distance.
+
+\paragraph{Smoothness biases.} Another view is that networks generalise because they favour smooth functions. \citet{gamba2023lipschitz} estimate a lower bound on the Lipschitz constant of trained networks across widths and find that it tracks double descent in test error; they conclude that overparameterisation leads to smoother interpolation of the training data. \citet{rahaman2019spectral} show that networks learn low-frequency functions, which vary globally rather than locally, faster than high-frequency ones. Under this view, higher coupling between nearby inputs could reflect a general preference for smoothness rather than the structure of a particular dataset.
+
+\paragraph{Open questions.} Previous studies have investigated how tangent kernels evolve during training, including their alignment with class labels and their sensitivity to label corruption. Less is understood about whether informative labels selectively reshape coupling along the transformations that generate individual examples; aggregate measures may conceal changes that differ between directions. It is also unclear whether such changes are specific to those transformations or reflect a general preference for smooth directions. We investigate this by pairing clean-label and shuffled-label networks and comparing each transformed example with a smooth perturbation at the same distance.
+
+\section{Research Questions and Proposed Approach}\label{sec:approach}
+\subsection{Two problems}\label{sec:problemA}\label{sec:problemB}
+The first question gives \textbf{Problem A: do informative labels change coupling?} Lazy-training theory predicts that coupling is fixed at initialisation, while work on label-aware kernels and kernel--target alignment predicts that it changes with the labels. A preliminary experiment (\cref{fig:motivation}) illustrates the difficulty with aggregate measurements. Coupling extends further in input space as width grows, and this is already the case before training. Training shortens the input distance at which coupling halves by about 13--17\% for widths of 64 and above, but the dependence on width remains after training. Because a network trained on shuffled labels sees the same inputs, part of this change may come from fitting those inputs rather than from the labels.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig5_motivation.pdf}
+  \caption{Preliminary run. Left: input distance at which coupling falls to half, $d_{1/2}$, at initialisation (dashed) and after training (solid), against hidden width. Right: trained / initial ratio. 3 seeds per width; bars $\pm1$ s.d.; neighbours are all test pairs.}
+  \label{fig:motivation}
+\end{figure}
+
+The second gives \textbf{Problem B: is the change structured?} If labels change coupling, the change could still reflect a general preference for smooth functions rather than the way the data vary. MNIST-1D \citep{greydanus2020mnist1d} allows the two to be separated. Each example is generated from a class template by known transformations (shear, scale, shift and noise), so it can be regenerated with exactly one of them changed, and coupling can be compared along each factor.
+
+\subsection{Coupling}
+We study one-hidden-layer networks $f_\theta(x)=W_2\,\phi(W_1x+b_1)+b_2$ with $x\in\R^{40}$, $H$ hidden units, ten outputs and $\phi=\mathrm{ReLU}$. For input $x_A$, $h_A=\phi(W_1x_A+b_1)$ are the hidden activations and $m_A=\mathbb{1}[W_1x_A+b_1>0]$ the active-unit mask; $J(x)=\partial f_\theta(x)/\partial\theta\in\R^{10\times P}$, with $P=51H+10$. A small plain gradient-descent step of size $\eta$ on the loss at $x_A$ changes the logits at $x_B$ by
+\begin{equation}
+  \Delta f(x_B) \approx -\eta\, J(x_B)\,J(x_A)^\top\,\frac{\partial L}{\partial f}(x_A),
+  \label{eq:onestep}
+\end{equation}
+so the cross kernel $J(x_B)J(x_A)^\top$ determines how much learning on $x_A$ transfers to $x_B$. With $\Kern(x_A,x_B)=\operatorname{tr}\!\big(J(x_A)J(x_B)^\top\big)$, we define \emph{coupling} as
+\begin{equation}
+  \Sc(x_A,x_B) = \frac{\Kern(x_A,x_B)}{\sqrt{\Kern(x_A,x_A)\,\Kern(x_B,x_B)}}\in[-1,1],
+  \label{eq:coupling}
+\end{equation}
+the cosine similarity between the two inputs' logit Jacobians, each treated as a single vector. $\Sc$ summarises how aligned the two inputs' parameter gradients are in one number. It does not include the error term $\partial L/\partial f$, and it does not give the size of an update; with Adam, which rescales each parameter's update, \cref{eq:onestep} holds only approximately. For this architecture the cross kernel has a closed form,
+\begin{equation}
+  J(x_A)J(x_B)^\top = \big(h_A^\top h_B + 1\big)\,I_{10}
+  + \big(x_A^\top x_B + 1\big)\,W_2\,\operatorname{diag}(m_A\odot m_B)\,W_2^\top ,
+  \label{eq:crosskernel}
+\end{equation}
+whose trace is
+\begin{equation}
+  \Kern(x_A,x_B) = 10\,\big(h_A^\top h_B + 1\big)
+  + \big(x_A^\top x_B + 1\big)\sum_{j=1}^{H} c_j\, m_{A,j}\, m_{B,j},
+  \qquad c_j = \sum_{k=1}^{10} W_{2,kj}^2 .
+  \label{eq:closedform}
+\end{equation}
+\Cref{eq:closedform} costs $O(H)$ per pair of inputs and requires no Jacobian.
+
+\subsection{Alignment along a generative factor}
+Each MNIST-1D example is a deterministic function $x=G(c,r)$ of a class template $c$ and a recipe $r$ of random draws. For a factor $\varphi$ with value $r_\varphi$, the neighbour of anchor $x_a$ at signed step $s$ is $x_a^{(\varphi,s)}=G\big(c_a, r_a\text{ with } r_\varphi\to r_\varphi+s\big)$. Let $d_{a,s}$ be its distance from the anchor and $c_{a,s}=x_a+d_{a,s}v_{a,s}$ a control at the same distance along a random smooth unit direction $v_{a,s}$ (\cref{fig:method}). The \emph{alignment} along $\varphi$ is
+\begin{equation}
+  \Al_\varphi = \frac{1}{|\mathcal{A}|\,|\mathcal{S}|}
+  \sum_{a\in\mathcal{A}}\sum_{s\in\mathcal{S}}
+  \Big[\Sc\big(x_a, x_a^{(\varphi,s)}\big) - \Sc\big(x_a, c_{a,s}\big)\Big]
+  \label{eq:alignment}
+\end{equation}
+over fixed anchors $\mathcal{A}$ and symmetric steps $\mathcal{S}$. Coupling decreases with distance in any direction, and the matched control removes this dependence. $\Al_\varphi>0$ means that an example is more strongly coupled to its transformed version than to a smooth perturbation of the same size.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig0_method.pdf}
+  \caption{One anchor from the experiment. (a) The anchor, its shear neighbour at step $+0.2$, and a smooth control at the same distance. (b) The two displacements from the anchor: shear adds a linear ramp, the control a smooth random direction of the same length. Alignment compares the anchor's coupling to the neighbour with its coupling to the control.}
+  \label{fig:method}
+\end{figure}
+
+\subsection{Isolating the label-dependent change}
+For one network, $\dA_\varphi=\Al_\varphi(\theta_{\text{final}})-\Al_\varphi(\theta_0)$ is the change in alignment during training. This change could come from the labels or from training on these inputs. Each clean-label network is therefore paired with a \emph{shuffled twin}, which starts from the same $\theta_0$, sees the same sequence of minibatches and is trained to the same training loss $\Lstar$, but on a fixed random permutation of the labels. The paired effect is
+\begin{equation}
+  d_{i,\varphi} = \dA_{i,\varphi}^{\text{clean}} - \dA_{i,\varphi}^{\text{shuf}} .
+  \label{eq:paired}
+\end{equation}
+Within a pair only the relationship between inputs and labels differs, so $\E[d_{i,\varphi}]$ estimates the label-dependent change. The primary comparison is at \emph{matched fit}, the first checkpoint at which each network reaches $\Lstar$. A secondary comparison is made at a \emph{matched update count} $\Uc$. The two answer different questions: the first compares networks at similar fit, the second after equal training time.
+
+\subsection{Research questions}\label{sec:rqs}
+\paragraph{RQ1 (label dependence).} For one-hidden-layer ReLU MLPs of width $256$ trained on MNIST-1D, does training on clean labels increase shear alignment more than training on a fixed random permutation of the labels, when the two networks share initial weights and minibatch order and are compared at the first checkpoint reaching training cross-entropy $\Lstar$? \textbf{H1:} $\bar d_{\text{shear}}>0$, with its 95\% $t$-interval entirely above 0. \textbf{H1$_0$ (negligible difference):} the 95\% $t$-interval lies within $\pm\dmin$. \textit{Secondary:} $\bar d_{\text{shear}}$ decreases as width grows to 512 and 1024.
+
+\paragraph{RQ2 (structure).} Does the label-dependent change extend to the other nuisance factors the generator varies? \textbf{H2:} if clean labels teach invariance to nuisance factors in general, $\bar d_\varphi>0$ for scale and shift as well as shear. RQ2 is reported as estimates with intervals, without the decision rule.
+
+\subsection{Inference and decision rule}\label{sec:decision}
+Pairs are the independent replicates; anchors and steps improve precision within a pair. We report $\bar d$ with a two-sided 95\% $t$-interval on $n-1$ degrees of freedom. The smallest effect of interest is fixed from untrained networks only:
+\begin{equation}
+  \dmin = 0.1 \times \frac{1}{|\mathcal{A}|\,|\mathcal{S}|}
+  \sum_{a,s}\Big[1-\Sc\big(x_a,c_{a,s}\big)\Big]_{\theta=\theta_0},
+  \label{eq:dmin}
+\end{equation}
+that is, 10\% of how far a matched smooth perturbation moves coupling away from 1 before training. For RQ1, the prespecified rule reads the interval against four outcomes, checked in this order: (i) entirely above 0, label-dependent alignment; (ii) entirely within $(-\dmin,\dmin)$, a negligible effect; (iii) entirely below 0, a label-dependent effect of opposite sign; (iv) otherwise, inconclusive. The number of pairs is the smallest $n$ with $t_{0.975,n-1}\,\hat\sigma_d/\sqrt{n}\le\dmin/2$, where $\hat\sigma_d$ is the pilot standard deviation of $d_i$. Practical size is assessed separately from direction (\cref{app:reading}).
+
+\subsection{Comparing directions}\label{sec:factors}
+RQ2 applies \cref{eq:alignment,eq:paired} unchanged to scale and shift. Their steps place neighbours at different distances from shear neighbours, so they are compared with shear by the sign of $\bar d_\varphi$ and whether its interval excludes 0, not by magnitude.
+
+\subsection{Design choices and their basis}\label{sec:basis}
+\Cref{tab:basis} lists the main design choices and the work that motivates each.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Main design choices and the work that motivates them.}
+  \label{tab:basis}
+  \begin{tabular}{p{0.33\linewidth}p{0.58\linewidth}}
+    \toprule
+    Choice & Basis \\
+    \midrule
+    Shuffled-label twin as control & Randomising labels leaves the rest of the problem unchanged \citep{zhang2017rethinking}; coherence differs between real and random data \citep{chatterjee2022mystery} \\
+    Compare at matched training loss & Random labels take longer to fit \citep{zhang2017rethinking}, so matching time would compare unequal fits \\
+    Change from initialisation & The kernel at initialisation is what a lazy account predicts \citep{jacot2018ntk}; trained kernels depend on the labels \citep{chen2020lantk} \\
+    Model-output kernel, not loss gradients & Separates the network's parameters from its current error \citep{szolnoky2022mgs,he2020elasticity} \\
+    Cosine normalisation & Comparable across checkpoints, as in cosine stiffness \citep{fort2019stiffness} \\
+    Distance-matched control & Coupling decreases with input distance \citep{fort2019stiffness,he2020elasticity} \\
+    Several widths, expecting decline & Kernel change shrinks towards the lazy limit \citep{chizat2019lazy,geiger2020disentangling,yang2021tp4} \\
+    MNIST-1D, one hidden layer & Procedurally generated with known factors; small enough for many paired runs on a CPU \citep{greydanus2020mnist1d} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Method}\label{sec:method}
+\subsection{Data}
+We generate MNIST-1D with the library defaults \citep{greydanus2020mnist1d}: 4,000 training and 1,000 test examples of length 40, generated at a resolution of 72 samples, seed 42. The generator records every random draw for each example (padding, scale, shift, correlated noise, white noise, shear), so any example can be regenerated exactly with one draw changed. Inputs are standardised with a single mean and standard deviation computed over the training set. Each pair of networks uses two label conditions: \emph{clean}, the original training labels, and \emph{shuffled}, a random permutation of them drawn for that pair, which keeps the class counts unchanged. Test error is always measured on the clean test labels.
+
+\subsection{Anchors, neighbours and controls}
+Anchors are 200 training examples, 20 per class, drawn once from the examples whose own shear lies within $\pm0.175$. Shear is drawn from $U(-0.375,0.375)$, so every neighbour stays inside the range seen in training. For each anchor we regenerate eight shear neighbours by adding $s\in\{\pm0.02,\pm0.05,\pm0.1,\pm0.2\}$ to its shear and keeping every other draw fixed, and record each neighbour's distance $d_{a,s}$. Each neighbour is paired with a smooth control at the same distance: Gaussian noise smoothed with a filter of width 2 samples, interpolated to length 40 and scaled to length $d_{a,s}$. Scale neighbours (scale multiplied by $1+s$) and shift neighbours ($\pm1$ to $\pm4$ samples) are built in the same way. All anchors, neighbours and controls are generated once and shared by every network. All transformation results in this report therefore concern training examples.
+
+\subsection{Networks and pairing}
+Networks are 40--$H$--10 ReLU MLPs with He-normal weights and zero biases. The primary width is $H=256$; widths 512 and 1024 are secondary. Within a pair, the clean and shuffled networks start from identical weights and see the training examples in the same minibatch order. Each epoch visits the training set in a fresh random order. The label permutation is the only difference between the two networks.
+
+\subsection{Training and checkpoints}
+Both networks minimise cross-entropy on their own labels with Adam (learning rate $10^{-3}$, batch size 128, no weight decay). Training loss on the full training set is checked every 100 updates. We keep three checkpoints per network: \emph{init}, before training; \emph{final}, the first check at which training loss is at most $\Lstar=0.03$; and \emph{common}, after exactly $\Uc=41{,}700$ updates. Clean networks reach $\Lstar$ much sooner than shuffled ones, so both keep training until both checkpoints exist.
+
+\subsection{Measurement and analysis}
+At each checkpoint we compute $\Sc$ from \cref{eq:closedform}, in double precision, between every anchor and each of its neighbours and controls. From these we obtain $\Al$ (\cref{eq:alignment}), $\dA$ for each network and the paired effect $d_i$ (\cref{eq:paired}) for each pair. The primary result is $\bar d$ for shear at width 256 and the final checkpoint, with a 95\% $t$-interval across $n=6$ pairs, read once using the prespecified rule of \cref{sec:decision} ($\dmin=0.0034$). Without applying the decision rule, we also report the effect at the common checkpoint, by step, for anchors with $|r_{\text{shear}}|\le0.15$, against white-noise controls, at widths 512 and 1024, and along scale and shift. Post hoc analyses of the same checkpoints are described in \cref{app:posthoc}.
+
+\subsection{Protocol and verification}
+A pilot of five pairs, on seeds separate from the confirmatory seeds, fixed $\Lstar$, $\Uc$, $\dmin$ and the number of pairs before any confirmatory network was trained. These values and the code were then frozen, and the confirmatory run could not start if either had changed. An automated suite of 24 checks (exact regeneration of examples, matched control distances, the closed-form kernel against automatic differentiation, a one-step prediction test, pair identity and determinism) passed on the frozen code before the run. Protocol details, including a verified rerun, are in \cref{app:protocol,app:verification}.
+
+\section{Results}\label{sec:results}
+All 36 networks (six pairs at each of three widths) reached the loss target, so no pair was excluded. Intervals are 95\% $t$-intervals across pairs. Shear alignment at initialisation was close to zero at every width ($|\Al_{\text{shear}}|\le0.0005$).
+
+\subsection{RQ1: label dependence}\label{sec:rq1}
+
+\paragraph{Primary result.} At width 256 and matched training loss, shear alignment increased more under clean-label training than under shuffled-label training in every pair (\cref{fig:main}). The mean paired effect was $\bar d=0.00996$, 95\% CI $[0.00891,\,0.01101]$ (bootstrap $[0.00915,\,0.01061]$), with individual pairs between 0.0084 and 0.0112. Under the prespecified rule the outcome is label-dependent shear alignment; the lower bound of the interval is about 2.6 times $\dmin=0.00338$.
+
+Splitting alignment into its two couplings post hoc gives the number a scale. In clean networks, coupling to the shear neighbour fell by 0.003 and coupling to the smooth control by 0.019, an alignment gain of 0.016. In shuffled networks the falls were 0.023 and 0.029, a gain of 0.006. The paired effect is the difference between these gains, 0.010: both conditions gained alignment from close to zero, and the gain was larger with clean labels (\cref{app:decomp}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig1_main_result.pdf}
+  \caption{Primary result, width 256, $n=6$ pairs. Left: change in shear alignment $\dA$ for each network; lines join the two networks of a pair. Right: paired effect $d_i$ for each pair, with the mean and its 95\% $t$-interval. Grey band: $\pm\dmin$.}
+  \label{fig:main}
+\end{figure}
+
+\paragraph{Step size.} The effect was symmetric in the sign of the step and larger for larger steps (\cref{fig:bystep}). At $\pm0.2$, mean alignment after training was 0.037 for clean networks and 0.013 for shuffled networks; at $\pm0.02$ the values were 0.003 and 0.001. At $\pm0.1$ and $\pm0.2$, alignment in clean networks was 2.5 to 2.8 times that in their shuffled twins.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.78\linewidth]{fig2_alignment_by_step.pdf}
+  \caption{Mean $\Sc(\text{shear})-\Sc(\text{control})$ at each signed shear step, width 256. Dashed: initialisation (identical within pairs). Solid: final checkpoint. Blue: clean labels; orange: shuffled labels. Bands: 95\% $t$-intervals across $n=6$ pairs.}
+  \label{fig:bystep}
+\end{figure}
+
+\paragraph{Training and fit.} Both conditions reached zero training error (\cref{tab:fit}). Shuffled networks needed about four times as many updates at width 256 and two to three times as many at the larger widths. Test error was 0.42--0.43 for clean networks and close to chance for shuffled networks.
+
+\begin{table}[t]
+  \centering
+  \caption{Training to the loss target $\Lstar=0.03$. Six networks per cell; all reached the target. Updates: median (range). Test error is on clean test labels, at the final checkpoint.}
+  \label{tab:fit}
+  \begin{tabular}{rlrr}
+    \toprule
+    Width & Condition & Updates to $\Lstar$ & Test error \\
+    \midrule
+    256  & clean    & 10{,}000 (9{,}500--10{,}100)  & 0.432 \\
+         & shuffled & 42{,}900 (41{,}400--43{,}400) & 0.893 \\
+    512  & clean    & 6{,}350 (6{,}300--6{,}400)    & 0.425 \\
+         & shuffled & 16{,}700 (16{,}500--17{,}300) & 0.903 \\
+    1024 & clean    & 4{,}500 (4{,}400--4{,}500)    & 0.419 \\
+         & shuffled & 9{,}950 (9{,}900--10{,}000)   & 0.899 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Robustness.} The primary effect was similar for anchors with $|r_{\text{shear}}|\le0.15$, $0.0100$ $[0.0090,\,0.0109]$, and against white-noise controls, $0.0111$ $[0.0096,\,0.0126]$ (\cref{fig:robust}). Repeating the primary analysis post hoc within each anchor class gave a positive effect in all ten classes (0.0059 to 0.0123, every interval above 0), and across anchors the effect was not related to the anchor's own shear (Spearman $\rho=-0.02$; \cref{app:spread}).
+
+\paragraph{Width and training duration.} \Cref{tab:duration} gives the effect at both checkpoints. At matched training loss it decreased with width, from $0.0100$ at 256 to $0.0065$ at 512 and $0.0045$ at 1024, with every interval above 0; the log--log slope over the three widths is $-0.57$. After 41,700 updates the effect remained positive at width 256, was indistinguishable from zero at 512 and reversed sign at 1024. At widths 512 and 1024 both networks in each pair had reached the loss target well before 41,700 updates (\cref{tab:fit}), and over that extra training clean networks' shear alignment fell by about half, from 0.0122 to 0.0055 at 512 and from 0.0102 to 0.0051 at 1024 (\cref{app:results}).
+
+\begin{table}[t]
+  \centering
+  \caption{Paired effect along shear at the two checkpoints, mean [95\% CI], $n=6$ pairs per width.}
+  \label{tab:duration}
+  \begin{tabular}{rrr}
+    \toprule
+    Hidden width & At training loss $\le0.03$ & At 41,700 updates \\
+    \midrule
+    256  & $+0.0100$ $[0.0089,\,0.0110]$ & $+0.0098$ $[0.0085,\,0.0111]$ \\
+    512  & $+0.0065$ $[0.0057,\,0.0073]$ & $-0.0011$ $[-0.0029,\,0.0008]$ \\
+    1024 & $+0.0045$ $[0.0042,\,0.0049]$ & $-0.0020$ $[-0.0034,\,-0.0007]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{RQ2: other nuisance factors}\label{sec:rq2}
+The effect did not extend to the generator's other factors (\cref{fig:robust}). For scale, the estimate was small and negative, $\bar d=-0.0015$ $[-0.0017,\,-0.0012]$, with similar values at 512 and 1024; $\dmin$ was calibrated for shear, so its practical size is left open. For shift, $\bar d=-0.0168$ $[-0.0193,\,-0.0144]$: clean networks gained less alignment along shift than shuffled networks did, at 512 ($-0.0163$) and 1024 ($-0.0144$) as well. H2 is not supported in its general form.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.75\linewidth]{fig4_robustness.pdf}
+  \caption{Paired effect $\bar d$ (mean, 95\% $t$-interval) for each direction and check, $n=6$ pairs per row. Grey band: $\pm\dmin$, calibrated for shear at width 256 and shown for reference only on the other rows.}
+  \label{fig:robust}
+\end{figure}
+
+\subsection{Post hoc analyses}\label{sec:posthoc}
+The following analyses were run on the saved checkpoints at width 256 after the results above; details and figures are in \cref{app:posthoc}.
+
+\paragraph{Other smooth directions.} In MNIST-1D every shear neighbour differs from its anchor along the same linear ramp (\cref{fig:method}b). Repeating the paired analysis along three fixed smooth directions orthogonal to the ramp (a centred quadratic, a half-cosine and a full cosine), placed at the shear distances, gave effects of $0.0018$ to $0.0027$, four to five times smaller than along the ramp. Within pairs, the ramp effect exceeded each by $0.0073$ to $0.0082$, with every interval above 0 (\cref{app:fixed}). Most of the effect is specific to the shear direction, and a smaller part is shared with other smooth directions.
+
+\paragraph{Scale.} Measuring the geometry of the scale displacements shows that 73\% of each displacement points along the anchor itself, because scale multiplies the signal's amplitude. Most ReLU units keep their state under such a change: 97\% of active units were shared between an anchor and its scale neighbour, before and after training, and scale alignment was already positive at initialisation ($\Al=+0.003$; \cref{app:scale}).
+
+\paragraph{First-layer weights and active units.} Measuring the orientation of each hidden unit's first-layer weights relative to the ramp, weighted by the unit's output importance $c_j$, gives a mean $|\cos(w_j,\text{ramp})|$ of 0.130 at initialisation, 0.078 in clean networks and 0.116 in shuffled networks (paired difference $-0.038$ $[-0.043,\,-0.034]$; a random direction gives about 0.126). Along the other fixed directions the change was small. Counting the active units shared by an anchor and its shear neighbour gives 0.891 at initialisation, 0.921 in clean networks and 0.894 in shuffled networks, with no change for the smooth control. Since coupling in \cref{eq:closedform} depends on the units active at both inputs, these changes are consistent with the higher shear coupling of clean networks, although they do not establish a cause (\cref{app:mechanism}).
+
+\paragraph{Prediction stability.} Counting how often a perturbation changes an anchor's predicted class gives, under shear, 12.7\% at initialisation, 2.5\% in clean networks and 21\% in shuffled networks; in clean networks this is about four times less often than under a smooth perturbation of the same size. Under shift, the rate for clean networks fell from 41\% at initialisation to 33\%, against 77\% for shuffled networks, even though relative alignment along shift was lower in clean networks and the share of active units shared with a shifted neighbour did not change. Prediction stability under shift therefore improved without an increase in this coupling measure (\cref{app:predictions}). These rates are for training anchors, and a stable prediction can still be wrong.
+
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Assumptions and scope}
+
+\paragraph{Architecture.} The one-hidden-layer, fully connected ReLU network in the standard parametrisation gives an exact kernel (\cref{eq:closedform}) whose terms can be read from the weights. Deeper networks have no closed form, but $\Sc$ can be computed with automatic differentiation, and the weight-orientation result could be tested layer by layer. We do not know whether it would hold beyond the first layer.
+
+\paragraph{Optimiser.} We used Adam throughout. Adam rescales each parameter's update, so $\Sc$ describes the alignment of parameter gradients rather than the size of the updates the network actually received. The loss of alignment during long training at widths 512 and 1024 may also depend on Adam, which continues to move weights when the loss is close to zero.
+
+\paragraph{Data.} Shear in MNIST-1D displaces every example along the same direction. This kept the test clean, but most nuisance transformations in real data depend on the input, as shift does here. Our results support a narrower claim: informative labels reduce the loss of coupling along a nuisance factor that acts as a fixed additive direction, at matched training loss.
+
+\paragraph{Measure and comparison.} $\Sc$ sums the kernel over the ten outputs and ignores the error term and any structure between classes. The shift results show that coupling and prediction stability can diverge. All transformation results concern training anchors, not held-out examples.
+
+\paragraph{Training duration.} $\Uc$ was calibrated at width 256, so at widths 512 and 1024 the common checkpoint compares networks trained long past the loss target rather than networks matched in training time to fit. The results there show that the effect depends on when coupling is measured as well as on width.
+
+\paragraph{Statistics.} Six pairs is a small sample, though the effect was positive in every pair and class. The width trend rests on three widths and is consistent with $1/\sqrt{H}$, but does not estimate an exponent. $\dmin$ was calibrated for shear at width 256 and says nothing about practical size in other directions or at other widths.
+
+\paragraph{Generalising the claims.} The results are conditional on these choices, and each could be relaxed in turn. The width result gives one testable prediction: under a parametrisation that learns features at every width ($\mu$P) \citep{yang2021tp4}, the effect at matched fit should not decrease with width. If it does, the width trend has another cause.
+
+\subsection{Where the hypotheses were wrong}
+
+\paragraph{Direction of change.} We expected coupling along shear to increase with informative labels. Instead, coupling mostly decreased in both conditions, consistent with stiffness becoming more local during training \citep{fort2019stiffness}, and informative labels reduced the decrease along shear. Because the baseline moves during training, both the matched control and the shuffled twin were needed to interpret the sign of the effect.
+
+\paragraph{Differences between nuisance factors.} H2 treated scale, shift and shear as interchangeable. They act on the input in different ways. Scale mostly moves an input along itself, which leaves most ReLU units in the same state, so its alignment was largely present at initialisation. Shift is large and depends on the input, and a fully connected network has no weight sharing; one possibility is that it handles different positions with different units. Shear is a fixed global direction, and first-layer weights can become less aligned with it. The geometry of each transformation relative to the architecture appears to matter more than its classification as a nuisance factor.
+
+\paragraph{Learned versus inherited.} A single learned-or-inherited answer does not describe these networks. Scale alignment was largely present at initialisation and changed little; shear alignment rose in both conditions and more with informative labels; shift prediction stability improved with informative labels while relative coupling fell. A negligible clean--shuffled difference would also not have shown inheritance, because both networks can change by the same amount.
+
+\paragraph{Coupling and invariance.} For shift, predictions became more stable while relative coupling fell. This coupling measure therefore captures only part of what makes predictions stable, and kernel-based accounts of generalisation \citep{chen2020lantk,baratin2021alignment} may not cover all of it.
+
+\subsection{Future work}
+
+\paragraph{Held-out examples.} The most useful next step is to evaluate the existing checkpoints on fresh, class-balanced MNIST-1D examples generated independently of training, with the same eligible shear range, signed steps and matched controls. Alignment, prediction flips, accuracy on transformed examples and the change in correct-class logit margin should all be reported, with scale and shift as secondary comparisons. Clean and shuffled twins can then be compared directly, and whether coupling and stability vary together across clean networks explored, within the limits of six pairs.
+
+\paragraph{Classify transformations first.} Each transformation could be classified before training as a fixed additive direction, a radial change or an input-dependent change, with a prediction from the architecture of whether coupling along it is likely to be present at initialisation, learned, or absent despite stable predictions.
+
+\paragraph{Causal tests.} Constraining first-layer weights to be orthogonal to the ramp, or penalising their alignment with it, would test whether weight orientation affects generalisation along shear. Training on a restricted shear range and testing outside it would address a separate question: whether the network extrapolates beyond the range it saw.
+
+\paragraph{Further extensions.}
+\begin{enumerate}
+  \item SGD instead of Adam, and $\mu$P instead of the standard parametrisation.
+  \item A convolutional network, in which weight sharing should increase coupling along shift if the separate-units explanation is correct.
+  \item A width-specific $\Uc$ and $\dmin$, and more checkpoints to follow the effect over training.
+  \item The coherence decomposition: the dot product of two examples' loss gradients is $r_A^\top J(x_A)J(x_B)^\top r_B$ with errors $r=\mathrm{softmax}(f)-y$, so \cref{eq:crosskernel} separates the contribution of the kernel from that of the errors \citep{chatterjee2022mystery}.
+  \item An infinite-width baseline: $\Sc$ at initialisation under the limiting kernel, as a reference for networks whose kernel does not change.
+\end{enumerate}
+
+\section{Conclusion}\label{sec:conclusion}
+In one-hidden-layer ReLU networks trained with Adam on MNIST-1D, informative labels changed gradient coupling along shear. At width 256 and matched training loss, relative alignment along shear increased more with clean labels than with shuffled labels ($\bar d=0.0100$, 95\% CI $[0.0089,\ 0.0110]$, six pairs), in every pair. The effect decreased with width, did not persist with long training at widths 512 and 1024, and did not extend to scale or shift; post hoc analysis showed it was smaller along other smooth directions. All transformation results concern training examples. The most important open question is whether this alignment improves classification of transformed examples the network has not seen.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+
+\section{Extended Results}\label{app:results}
+
+\subsection{Loss curves}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.78\linewidth]{fig3_matched_fit.pdf}
+  \caption{Training cross-entropy for every network at width 256. Dashed: $\Lstar=0.03$. Dotted: $\Uc=41{,}700$. Clean networks reach $\Lstar$ at about 10{,}000 updates, where their final checkpoint is taken, and continue to $\Uc$ only so that the common checkpoint exists.}
+  \label{fig:fit}
+\end{figure}
+
+\subsection{All paired effects}
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Paired effect $\bar d$ with 95\% $t$-interval, $n=6$ pairs per row. ``Final'': first checkpoint at $\Lstar$; ``common'': after $\Uc$ updates. ``Core'': anchors with $|r_{\text{shear}}|\le0.15$; ``white'': white-noise controls.}
+  \label{tab:alleffects}
+  \begin{tabular}{rlrlrl}
+    \toprule
+    Width & Direction & Final & 95\% CI & Common & 95\% CI \\
+    \midrule
+    256  & shear        &  0.0100 & [0.0089, 0.0110]   &  0.0098 & [0.0085, 0.0111] \\
+         & shear, core  &  0.0100 & [0.0090, 0.0109]   &  0.0098 & [0.0087, 0.0109] \\
+         & shear, white &  0.0111 & [0.0096, 0.0126]   &  0.0099 & [0.0080, 0.0119] \\
+         & scale        & -0.0015 & [-0.0017, -0.0012] & -0.0007 & [-0.0010, -0.0004] \\
+         & shift        & -0.0168 & [-0.0193, -0.0144] & -0.0165 & [-0.0195, -0.0135] \\
+    512  & shear        &  0.0065 & [0.0057, 0.0073]   & -0.0011 & [-0.0029, 0.0008] \\
+         & shear, core  &  0.0065 & [0.0056, 0.0074]   & -0.0011 & [-0.0031, 0.0008] \\
+         & shear, white &  0.0097 & [0.0090, 0.0103]   & -0.0014 & [-0.0037, 0.0008] \\
+         & scale        & -0.0014 & [-0.0015, -0.0012] & -0.0009 & [-0.0010, -0.0008] \\
+         & shift        & -0.0163 & [-0.0189, -0.0138] & -0.0003 & [-0.0036, 0.0031] \\
+    1024 & shear        &  0.0045 & [0.0042, 0.0049]   & -0.0020 & [-0.0034, -0.0007] \\
+         & shear, core  &  0.0046 & [0.0042, 0.0049]   & -0.0020 & [-0.0035, -0.0006] \\
+         & shear, white &  0.0075 & [0.0071, 0.0080]   & -0.0022 & [-0.0039, -0.0006] \\
+         & scale        & -0.0011 & [-0.0011, -0.0010] & -0.0009 & [-0.0010, -0.0008] \\
+         & shift        & -0.0144 & [-0.0155, -0.0132] &  0.0022 & [0.0004, 0.0039] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Alignment after prolonged training}
+At widths 512 and 1024, $\Uc$ falls well after the shuffled networks reach $\Lstar$. Between the final and common checkpoints, clean networks' shear alignment fell from 0.0122 to 0.0055 (width 512) and from 0.0102 to 0.0051 (width 1024). Over the same interval, shuffled networks' alignment held steady or rose (0.0057 to 0.0065; 0.0057 to 0.0071). At width 256 both were stable (clean 0.0162 to 0.0160; shuffled 0.0063 to 0.0062). Continued training after the fit is reached therefore erodes the label-dependent alignment at larger widths, but not at width 256.
+
+\section{Post Hoc Analyses}\label{app:posthoc}
+The analyses in this appendix were not part of the prespecified plan. They were run after the primary result was known, on the saved confirmatory checkpoints and data, using \texttt{src/exploratory.py} and \texttt{src/mechanism.py}, without retraining. Unless stated otherwise they use width 256 and the final checkpoint, and paired summaries use the same $t$-interval across the six pairs as the primary analysis.
+
+\subsection{Decomposition of alignment}\label{app:decomp}
+\paragraph{Motivation.} Alignment is the difference between coupling to a neighbour and coupling to its control, so a positive change can come from either term. Because coupling was expected to change during training in all directions \citep{fort2019stiffness}, we separated the two.
+
+\paragraph{Method.} For each network we computed the change from initialisation in mean $\Sc$ to the shear neighbours and to the smooth controls, and the relative reduction in coupling loss along shear, $1-\Delta\Sc_{\text{shear}}/\Delta\Sc_{\text{control}}$.
+
+\paragraph{Result.} At widths 256 and 512, coupling fell along both directions in both conditions (\cref{tab:decomp}). At width 1024, clean networks' shear coupling rose slightly ($+0.001$) while their control coupling fell. In every case the loss along shear was smaller than along the control, and much smaller in clean networks; the paired difference in relative reduction at width 256 was $0.64$ $[0.59,\,0.69]$. Mean shear coupling stayed above 0.94 throughout, so these are small changes to a high baseline. With width, the mean loss of coupling to the smooth controls in clean networks fell from 0.019 to 0.009, while the relative reduction along shear stayed similar or larger. The smaller effect at larger widths therefore goes with smaller changes in coupling to the controls, as expected closer to the lazy regime.
+
+\begin{table}[H]
+  \centering
+  \caption{Change in mean coupling from initialisation to the final checkpoint, and the relative reduction in coupling loss along shear, $1-\Delta\Sc_{\text{shear}}/\Delta\Sc_{\text{control}}$. A value of 100\% means no loss along shear; values above 100\% mean shear coupling rose while control coupling fell. This is not the fraction of coupling retained. Means over six networks.}
+  \label{tab:decomp}
+  \begin{tabular}{rlrrr}
+    \toprule
+    Width & Condition & $\Delta\Sc$, shear & $\Delta\Sc$, control & Relative reduction \\
+    \midrule
+    256  & clean    & $-0.003$ & $-0.019$ & 85\% \\
+         & shuffled & $-0.023$ & $-0.029$ & 21\% \\
+    512  & clean    & $-0.002$ & $-0.014$ & 89\% \\
+         & shuffled & $-0.017$ & $-0.023$ & 26\% \\
+    1024 & clean    & $+0.001$ & $-0.009$ & 109\% \\
+         & shuffled & $-0.012$ & $-0.017$ & 32\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Spread across classes and anchors}\label{app:spread}
+To check whether a few classes or anchors drove the primary result, we repeated the paired analysis within each anchor class (\cref{tab:classes}), and computed the Spearman correlation between each anchor's paired effect and its own $|r_{\text{shear}}|$. The effect was positive in all ten classes, and the correlation was $\rho=-0.02$ ($-0.06$ and $-0.07$ at widths 512 and 1024).
+
+\begin{table}[H]
+  \centering
+  \caption{Paired effect along shear by anchor class (20 anchors per class), width 256, final checkpoint, $n=6$ pairs.}
+  \label{tab:classes}
+  \begin{tabular}{rrl@{\hspace{2em}}rrl}
+    \toprule
+    Class & $\bar d$ & 95\% CI & Class & $\bar d$ & 95\% CI \\
+    \midrule
+    0 & 0.0072 & [0.0062, 0.0082] & 5 & 0.0112 & [0.0100, 0.0124] \\
+    1 & 0.0121 & [0.0098, 0.0143] & 6 & 0.0088 & [0.0071, 0.0104] \\
+    2 & 0.0123 & [0.0107, 0.0139] & 7 & 0.0104 & [0.0091, 0.0118] \\
+    3 & 0.0059 & [0.0038, 0.0080] & 8 & 0.0089 & [0.0076, 0.0102] \\
+    4 & 0.0110 & [0.0099, 0.0120] & 9 & 0.0118 & [0.0100, 0.0136] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Shear and other smooth directions}\label{app:fixed}
+\paragraph{Motivation.} In MNIST-1D, shear subtracts a linear ramp from the signal, and interpolation and standardisation are linear, so every shear neighbour differs from its anchor along the same fixed direction (cosine similarity 1 between the displacements of any two anchors). The primary result therefore concerns alignment along one very smooth direction. A general preference for smooth directions \citep{gamba2023lipschitz,rahaman2019spectral} could produce a similar result.
+
+\paragraph{Method.} We built four unit vectors in the 40-dimensional input space by Gram--Schmidt, each orthogonalised against the constant vector and the directions before it:
+\begin{enumerate}
+  \item ramp $\ell(t)=t-\tfrac12$, which reproduces the shear direction exactly;
+  \item centred quadratic $(t-\tfrac12)^2$;
+  \item half-cosine $\cos(\pi t)$;
+  \item full cosine $\cos(2\pi t)$,
+\end{enumerate}
+with $t\in[0,1]$ on 40 points. For each direction $u$, the neighbour of anchor $x_a$ at step $s$ is $x_a-\operatorname{sgn}(s)\,d_{a,s}\,u$, at the shear distance. It is compared with the same smooth control as the primary analysis, and $d_{i,u}$ is defined as in \cref{eq:paired}. Specificity is tested with the within-pair contrast $d_{i,\text{ramp}}-d_{i,u}$.
+
+\paragraph{Result.} The ramp reproduced the primary result. The effects along the other directions were $0.0027$ $[0.0020,\,0.0035]$ (half-cosine), $0.0026$ $[0.0008,\,0.0044]$ (full cosine) and $0.0018$ $[-0.0013,\,0.0048]$ (quadratic). The ramp exceeded each by $0.0073$ $[0.0060,\,0.0085]$, $0.0074$ $[0.0049,\,0.0099]$ and $0.0082$ $[0.0051,\,0.0113]$ (\cref{fig:fixed}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{fig6_fixed_directions.pdf}
+  \caption{Paired effect along the ramp (the shear direction) and three fixed smooth directions orthogonal to it (black), and the within-pair contrast between the ramp and each (pink). Width 256, final checkpoint, $n=6$ pairs, 95\% $t$-intervals.}
+  \label{fig:fixed}
+\end{figure}
+
+\subsection{Scale}\label{app:scale}
+To understand why scale showed almost no label-dependent effect, we measured the geometry of the scale displacements. In MNIST-1D, scale multiplies the amplitude of the template part of the signal. The mean absolute cosine between a scale displacement and the anchor itself was 0.73. A change along the input itself leaves the pre-activations' signs largely unchanged, and 97\% of active units were shared between an anchor and its scale neighbour, before and after training, in both conditions. Scale alignment was already positive at initialisation ($\Al=+0.003$).
+
+\subsection{First-layer weights and active units}\label{app:mechanism}
+\paragraph{Motivation.} In \cref{eq:closedform}, coupling depends on the hidden units active at both inputs. A unit whose first-layer weights are orthogonal to the ramp does not change state under shear, so its contribution to coupling is unaffected.
+
+\paragraph{Method.} For each hidden unit we computed $|\cos(w_j,u)|$ between its first-layer weights and each fixed direction $u$ from \cref{app:fixed}, averaged over units both unweighted and weighted by $c_j=\sum_k W_{2,kj}^2$, the unit's weight in \cref{eq:closedform}. For a random direction in 40 dimensions the expected value is $\sqrt{2/(40\pi)}\approx0.126$. We also computed the Jaccard overlap between the sets of active hidden units for an anchor and for its neighbour or control.
+
+\paragraph{Result.} Weighted by $c_j$, $|\cos(w_j,\text{ramp})|$ fell from 0.130 at initialisation to 0.078 in clean networks, against 0.116 in shuffled networks (paired difference $-0.038$ $[-0.043,\,-0.034]$). The unweighted mean fell by 20\% (0.129 to 0.104) and the weighted mean by 40\%, so the drop was larger for units with more influence on the output. Along the other directions, clean networks changed little (half-cosine 0.127 to 0.123), with a gap to shuffled networks of about $-0.010$. Active-unit overlap with the shear neighbour rose from 0.891 to 0.921 in clean networks and stayed at 0.894 in shuffled networks (paired difference $0.026$ $[0.023,\,0.030]$); overlap with the smooth control did not change (0.890 to 0.892). The pattern was the same at width 1024 (\cref{fig:mechanism}). These measurements are correlational.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{fig7_mechanism.pdf}
+  \caption{(a) Change in mean coupling from initialisation to the final checkpoint, to the shear neighbour (solid) and the smooth control (faded). (b) Alignment of first-layer weights with each fixed direction, $|\cos(w_j,u)|$ weighted by output importance $c_j$; dotted line: expectation for a random direction. (c) Share of active units common to an anchor and its neighbour (solid) or control (faded). Grey: initialisation; blue: clean; orange: shuffled. Bars: $\pm1$ s.d.\ across six networks. (b) and (c) at width 256.}
+  \label{fig:mechanism}
+\end{figure}
+
+\subsection{Prediction stability}\label{app:predictions}
+\paragraph{Motivation.} Coupling describes how updates transfer between inputs, not what the network predicts. To check whether the coupling results correspond to stable predictions, we measured how often each perturbation changes the predicted class.
+
+\paragraph{Method.} For each network and checkpoint we computed the share of neighbours and controls whose predicted class differs from the anchor's, over all eight steps and over the two largest. These rates use training anchors; for shuffled networks the anchor's own prediction is a memorised random label.
+
+\paragraph{Result.} Under shear, predictions changed for 12.7\% of neighbours at initialisation, 2.5\% in clean networks and 21\% in shuffled networks (paired difference $-0.19$ $[-0.20,\,-0.17]$); at $\pm0.2$ the figures were 27\%, 8.6\% and 55\%. Under the matched smooth control, clean networks changed prediction for 9.7\% of inputs. Under shift, the rates were 41\% at initialisation, 33\% in clean networks and 77\% in shuffled networks. Active-unit overlap with shifted neighbours was 0.663 in clean networks and 0.666 in shuffled networks, unchanged from initialisation (\cref{fig:flips}). In shuffled networks, predictions changed more often than at initialisation under every perturbation.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\linewidth]{fig8_prediction_flips.pdf}
+  \caption{Share of neighbours (solid) and matched smooth controls (faded) whose predicted class differs from the anchor's, over all eight steps. Grey: initialisation; blue: clean; orange: shuffled. Width 256; bars: $\pm1$ s.d.\ across six networks.}
+  \label{fig:flips}
+\end{figure}
+
+\section{Implementation and Protocol Details}\label{app:impl}
+
+\subsection{Settings}
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Settings used in the confirmatory run.}
+  \label{tab:settings}
+  \begin{tabular}{ll}
+    \toprule
+    Setting & Value \\
+    \midrule
+    Data & MNIST-1D, 5,000 examples split 4,000 / 1,000, seed 42 \\
+    Generator & template length 12, padding 36--60, generator length 72 \\
+    Shear, scale & $U(-0.375,0.375)$; $1+U(-0.2,0.2)$ \\
+    Standardisation & one scalar mean and s.d.\ over the training set \\
+    Anchors & 200 (20 per class), $|r_{\text{shear}}|\le0.175$, seed 101 \\
+    Controls & smooth: Gaussian filter width 2 at length 72, interpolated to 40; seed 202 \\
+    Steps & shear, scale: $\pm\{0.02,0.05,0.1,0.2\}$; shift: $\pm\{1,2,3,4\}$ samples \\
+    Network & 40--$H$--10 ReLU; $W\sim\mathcal{N}(0,2/\text{fan-in})$, zero biases \\
+    Optimiser & Adam, lr $10^{-3}$, default $\beta$, $\epsilon$; batch 128; no weight decay \\
+    Loss check & every 100 updates, full training set \\
+    $\Lstar$, $\Uc$, $U_{\max}$ & 0.03, 41,700, 63,000 \\
+    $\dmin$ & 0.00338 \\
+    Pairs & 6 per width; seeds 1000--1005 \\
+    Bootstrap & percentile, 10,000 resamples over pairs, seed 7 \\
+    Precision & float32 training, float64 measurement \\
+    Hardware & CPU, deterministic algorithms; PyTorch 2.5.1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Seeding and pairing}
+Each pair seed is expanded into three independent streams: initial weights and minibatch order, both shared within the pair, and the label permutation, used by the shuffled network only. Minibatches are consecutive blocks of a fresh random permutation of the training set in each epoch. Pilot seeds are 0--4 and confirmatory seeds start at 1000.
+
+\subsection{Pilot, freeze and confirmation}\label{app:protocol}
+The pilot trained five pairs at width 256 with a budget of 60,000 updates and recorded the first update at which each network reached each candidate loss $\{1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.08, 0.05, 0.03\}$. Without looking at any paired effect beyond its spread, it set:
+\begin{itemize}
+  \item $\Lstar$: the lowest candidate reached by every shuffled network (0.03);
+  \item $\Uc$: the median updates shuffled networks needed to reach it (41,700);
+  \item $U_{\max}$: 1.5 times the slowest shuffled network, rounded up to a multiple of 1,000 (63,000);
+  \item $\dmin$: from \cref{eq:dmin} on the untrained pilot networks (0.00338);
+  \item $n$: the smallest $n\ge5$ with $t_{0.975,n-1}\hat\sigma_d/\sqrt{n}\le\dmin/2$. With $\hat\sigma_d=0.00155$ this gave $n=6$, used at every width.
+\end{itemize}
+These values were written to the confirmatory configuration together with two hashes, one of the frozen values and one of every source file. The confirmatory run recomputes both hashes and refuses to start if either has changed.
+
+The confirmatory protocol was first executed with an earlier version of the code, without the verification suite. After code changes, the pilot and the confirmatory run were both repeated. The pilot reproduced the same frozen values, and the repeated confirmatory run, with the suite passing first, reproduced every reported effect to floating-point precision (differences below $10^{-15}$). All results are from the repeated run; the earlier run is retained in the results archive.
+
+\subsection{Verification suite}\label{app:verification}
+All 24 checks passed on the frozen code before the confirmatory run.
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Automated checks run on the frozen code before the confirmatory run.}
+  \label{tab:verification}
+  \begin{tabular}{lp{0.6\linewidth}}
+    \toprule
+    Check & Pass condition \\
+    \midrule
+    Recipe replay & regenerating each example from its recipe is exact \\
+    Library agreement & generator matches the MNIST-1D library where available \\
+    Zero step (shear, scale, shift) & a step of 0 reproduces the anchor exactly \\
+    Anchor selection & 20 per class, all within the shear limit \\
+    Dataset sizes & 4,000 training and 1,000 test examples \\
+    Matched distance & each control lies at its neighbour's distance \\
+    Closed form (init, trained) & \cref{eq:crosskernel} matches automatic differentiation \\
+    Self-similarity & $\Sc(x,x)=1$ \\
+    One-step prediction & a plain gradient step changes other logits as \cref{eq:onestep} predicts ($R^2>0.9999$) \\
+    Pair identity & identical initial weights and minibatch order within a pair \\
+    Labels & shuffled labels differ from clean only by a permutation that preserves class counts \\
+    Determinism & rerunning a network reproduces its weights exactly \\
+    Common checkpoint & exists for both conditions \\
+    Measurement counts & expected number of rows per network and checkpoint \\
+    Statistics & $t$-interval, decision rule and pair-count rule behave as specified \\
+    Analysis reproducibility & rerunning the analysis reproduces every output \\
+    Fixed directions (post hoc) & unit length, mutually orthogonal, ramp equals the shear direction \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Secondary analyses}\label{app:secondary}
+Each secondary analysis recomputes $\bar d$ with one change from the primary analysis:
+\begin{itemize}
+  \item \emph{common checkpoint:} $\Uc$ replaces the final checkpoint;
+  \item \emph{by step:} each signed step is reported separately;
+  \item \emph{edge-anchor check:} only anchors with $|r_{\text{shear}}|\le0.15$;
+  \item \emph{white noise:} white-noise controls replace smooth controls;
+  \item \emph{scale and shift:} their neighbours replace shear neighbours;
+  \item \emph{widths 512 and 1024:} with the frozen $\Lstar$ and $\Uc$.
+\end{itemize}
+$\Uc$ was calibrated at width 256, and shuffled networks at widths 512 and 1024 reach $\Lstar$ well before it (about 17,000 and 10,000 updates). At those widths the common checkpoint therefore compares networks trained well past $\Lstar$, not networks matched in time to fit.
+
+\section{Design Justifications}\label{app:design}
+
+\subsection{Anchor shear limit 0.175}
+MNIST-1D draws each example's shear uniformly from $(-0.375,\,0.375)$, and the largest shear step is $\pm0.2$. Anchors with shear within $\pm0.175$ ($=0.375-0.2$) have all their neighbours inside the range seen during training. About 47\% of training examples ($0.35/0.75$) meet this limit, which is enough for 20 anchors per class.
+
+The alternative was to allow any anchor and drop the steps that leave the range. A step of $\pm\delta$ leaves the range for a fraction $\delta/0.75$ of unrestricted anchors, from 3\% at $\pm0.02$ to 27\% at $\pm0.2$, so mostly large steps would have been lost. In untrained networks at width 256, the mean decorrelation of the smooth control, $1-\Sc$, was 0.003, 0.010, 0.030 and 0.091 at steps of 0.02, 0.05, 0.1 and 0.2, so the $\pm0.2$ steps make up about two-thirds of the total. Restricting the anchors keeps every step for every anchor.
+
+Anchors near the limit lie close to the edge of the training range. The secondary check with a limit of $\pm0.15$ gave $\bar d=0.0100$ $[0.0090,\,0.0109]$, the same as the primary result, and the paired effect was not related to the anchor's own shear (Spearman $\rho=-0.02$).
+
+\subsection{$\dmin$ as 10\% of control decorrelation}
+$\Sc$ is close to 1 for nearby inputs, so a fixed threshold such as $0.01$ would mean different things at different widths and step sizes. $\dmin$ is therefore defined relative to how far a matched smooth perturbation moves coupling from 1 before training (\cref{eq:dmin}). In the pilot networks this mean decorrelation was about 0.034, giving $\dmin=0.00338$. We treat an effect below a tenth of this as too small to be of interest. The threshold is computed from untrained networks before any paired effect is seen. A threshold defined from the observed effect would be circular.
+
+The primary verdict does not depend on the 10\% figure. Outcome (i), an interval entirely above 0, uses no threshold; $\dmin$ affects only outcome (ii) and the number of pairs. Because the prespecified rule checks direction before practical size, it can label an interval that is entirely positive but inside $\pm\dmin$ as label-dependent; the separate reading in \cref{tab:reading} addresses this. The lower end of the observed interval, 0.0089, exceeds $\dmin$ for any fraction up to about 26\%.
+
+\subsection{Choice of $\Lstar$ and $\Uc$}
+\paragraph{Matched fit.} Clean and shuffled networks learn at very different speeds, so after the same number of updates one may have fitted its labels and the other not. Comparing at the same training loss equalises fit. $\Lstar$ was the lowest candidate loss that every shuffled pilot network reached within 60,000 updates, which gave $\Lstar=0.03$; at this loss every network in both conditions had zero training error. A higher target would have compared networks still fitting their labels, and a lower one risked shuffled networks not reaching it.
+
+\paragraph{Matched update count.} Matching the loss means unequal training time. $\Uc$ was the median number of updates the shuffled pilot networks needed to reach $\Lstar$ (41,700), so at $\Uc$ shuffled networks have just fitted their labels and clean networks have trained for the same time. At width 256 the result was unchanged ($0.0098$ $[0.0085,\,0.0111]$).
+
+\paragraph{Limitation.} $\Uc$ was calibrated at width 256 only. At widths 512 and 1024 shuffled networks reach $\Lstar$ after about 17,000 and 10,000 updates, so at $\Uc$ both conditions have trained well past the target. A width-specific $\Uc$ would avoid this. The ceiling $U_{\max}=63{,}000$ (1.5 times the slowest shuffled pilot network) was not reached.
+
+\subsection{$t$-interval as primary, bootstrap as robustness}
+With six pairs we use the $t$-interval as the primary interval. The percentile bootstrap does not assume normality, but with six values it can produce at most 462 distinct resamples and tends to give intervals that are too narrow, so we report it as a check. The bootstrap interval, $[0.00915,\,0.01061]$, lies inside the $t$-interval, $[0.00891,\,0.01101]$. The number of pairs was chosen so that the expected half-width of the $t$-interval, using the pilot standard deviation of $d_i$ ($\hat\sigma_d=0.00155$), was at most $\dmin/2$; six pairs met this.
+
+\subsection{Smooth rather than white-noise controls}
+The shear displacement is a smooth ramp, so the primary control is also smooth (Gaussian-filtered noise). A white-noise perturbation of the same size changes the input in a different way, and coupling to it could differ for reasons unrelated to shear. White noise is used as a secondary check; the result was $0.0100$ against smooth controls and $0.0111$ against white noise at width 256.
+
+\subsection{Reading direction and practical size}\label{app:reading}
+The prespecified rule checks the direction of an effect before its practical size, so its outcomes (i) and (ii) can overlap: an interval such as $[0.0010,\,0.0020]$ is entirely above 0 and entirely within $\pm\dmin$, and the rule assigns it to (i). The rule is kept as prespecified. After the confirmatory run we added the separate reading in \cref{tab:reading}, which distinguishes direction from practical size. For the primary result the two readings agree: the interval lies above 0 and its lower bound is about 2.6 times $\dmin$.
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Reading of a 95\% interval for direction and practical size. $\dmin$ was calibrated for shear at width 256 and is applied to practical size only there.}
+  \label{tab:reading}
+  \begin{tabular}{p{0.3\linewidth}p{0.6\linewidth}}
+    \toprule
+    Question & Reading of the interval \\
+    \midrule
+    Direction & Entirely above 0: positive. Entirely below 0: negative. Contains 0: direction unresolved. \\
+    Practical size & Entirely beyond $+\dmin$ or $-\dmin$: meaningful in that direction. Entirely inside $\pm\dmin$: negligible. Crossing a bound: size uncertain. \\
+    Inheritance & Compare initial and final alignment in each condition, and each condition's change. A negligible clean--shuffled difference does not by itself show inheritance, since both networks can change by the same amount. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
